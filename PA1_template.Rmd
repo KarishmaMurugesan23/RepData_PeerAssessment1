@@ -5,21 +5,113 @@ output:
     keep_md: true
 ---
 
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.path = "figure/")
+```
 
 ## Loading and preprocessing the data
 
-
+```{r load}
+if (!file.exists("activity.csv")) unzip("activity.zip")
+activity <- read.csv("activity.csv")
+activity$date <- as.Date(activity$date, format = "%Y-%m-%d")
+str(activity)
+```
 
 ## What is mean total number of steps taken per day?
 
+Missing values are ignored in this part. Days with no data are left out rather than counted as zero.
 
+```{r daily-totals}
+daily <- aggregate(steps ~ date, data = activity, FUN = sum)
+head(daily)
+```
+
+```{r histogram-daily}
+hist(daily$steps, breaks = 20,
+     main = "Total steps per day",
+     xlab = "Steps per day", col = "steelblue")
+```
+
+```{r mean-median}
+mean_steps <- mean(daily$steps)
+median_steps <- median(daily$steps)
+```
+
+The **mean** total number of steps per day is `r format(round(mean_steps, 2), nsmall = 2)` and the **median** is `r format(median_steps, nsmall = 0)`.
 
 ## What is the average daily activity pattern?
 
+```{r time-series}
+pattern <- aggregate(steps ~ interval, data = activity, FUN = mean)
+plot(pattern$interval, pattern$steps, type = "l",
+     main = "Average daily activity pattern",
+     xlab = "5-minute interval", ylab = "Average number of steps")
+```
 
+```{r max-interval}
+max_interval <- pattern$interval[which.max(pattern$steps)]
+```
+
+On average across all days, interval **`r max_interval`** contains the maximum number of steps.
 
 ## Imputing missing values
 
+```{r count-na}
+total_na <- sum(!complete.cases(activity))
+```
 
+The total number of rows with missing values is **`r total_na`**.
+
+**Strategy:** each missing value is replaced with the mean for that 5-minute interval across all days. This keeps the typical time-of-day pattern.
+
+```{r impute}
+filled <- activity
+missing <- is.na(filled$steps)
+filled$steps[missing] <- pattern$steps[match(filled$interval[missing], pattern$interval)]
+sum(is.na(filled$steps))
+```
+
+```{r histogram-imputed}
+daily_filled <- aggregate(steps ~ date, data = filled, FUN = sum)
+hist(daily_filled$steps, breaks = 20,
+     main = "Total steps per day (missing values imputed)",
+     xlab = "Steps per day", col = "darkseagreen")
+```
+
+```{r mean-median-imputed}
+mean_filled <- mean(daily_filled$steps)
+median_filled <- median(daily_filled$steps)
+comparison <- data.frame(
+  data = c("Missing ignored", "Imputed"),
+  mean = c(mean_steps, mean_filled),
+  median = c(median_steps, median_filled),
+  total = c(sum(daily$steps), sum(daily_filled$steps))
+)
+knitr::kable(comparison, digits = 2, format.args = list(scientific = FALSE))
+```
+
+After imputing, the mean changes by `r round(mean_filled - mean_steps, 2)` steps and the median changes by `r round(median_filled - median_steps, 2)` steps. Imputation therefore has very little effect on the estimates of a typical day. It does increase the overall total number of steps, and it adds days near the mean, which makes the centre of the histogram taller.
 
 ## Are there differences in activity patterns between weekdays and weekends?
+
+```{r day-type}
+# %u gives 1 (Monday) to 7 (Sunday) and works in any system language
+filled$daytype <- factor(ifelse(format(filled$date, "%u") %in% c("6", "7"),
+                                "weekend", "weekday"),
+                         levels = c("weekday", "weekend"))
+table(filled$daytype)
+```
+
+```{r panel-plot, fig.height=7}
+by_type <- aggregate(steps ~ interval + daytype, data = filled, FUN = mean)
+par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
+for (type in levels(by_type$daytype)) {
+  with(by_type[by_type$daytype == type, ],
+       plot(interval, steps, type = "l", main = type,
+            xlab = "5-minute interval", ylab = "Average number of steps",
+            ylim = range(by_type$steps)))
+}
+```
+
+Weekdays show a sharper peak in the morning. On weekends, activity is spread more evenly through the day.
